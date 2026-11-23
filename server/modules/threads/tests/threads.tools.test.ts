@@ -4,7 +4,7 @@ import test from 'node:test';
 import { sessionRuntimeExtrasService } from '@/modules/providers/index.js';
 import type { AgentThreadRow } from '@/modules/database/index.js';
 import { createThreadsService } from '@/modules/threads/threads.service.js';
-import { buildThreadsToolServer } from '@/modules/threads/threads.tools.js';
+import { buildThreadsToolServer, COORDINATOR_INSTRUCTIONS, THREAD_INSTRUCTIONS } from '@/modules/threads/threads.tools.js';
 
 const noopService = createThreadsService({
   runTurn: async () => ({ started: true, error: null }),
@@ -70,4 +70,29 @@ test('the extras service merges contributors and skips one that throws', () => {
     removeD();
   }
   assert.deepEqual(sessionRuntimeExtrasService.collect(input), { mcpServers: {}, allowedTools: [], additionalDirectories: [], waitForApprovalIndefinitely: false });
+});
+
+const instructionsOf = (server: unknown): string | undefined =>
+  (server as { instance?: { server?: { _instructions?: string } } }).instance?.server?._instructions;
+
+test('project chats are told to act as the orchestrator', () => {
+  const { server } = buildThreadsToolServer(noopService, context, null);
+  assert.equal(instructionsOf(server), COORDINATOR_INSTRUCTIONS);
+  assert.match(COORDINATOR_INSTRUCTIONS, /orchestrator/);
+  assert.match(COORDINATOR_INSTRUCTIONS, /never block or interrupt/);
+  assert.match(COORDINATOR_INSTRUCTIONS, /start_thread/);
+  assert.match(COORDINATOR_INSTRUCTIONS, /end your turn/);
+  assert.match(COORDINATOR_INSTRUCTIONS, /own worktree and branch/);
+  assert.match(COORDINATOR_INSTRUCTIONS, /Do not poll/);
+  assert.match(COORDINATOR_INSTRUCTIONS, /message_thread instead of starting the task again/);
+  assert.doesNotMatch(COORDINATOR_INSTRUCTIONS, /Pedro/);
+});
+
+test('threads do their task themselves and are not told to orchestrate', () => {
+  const row = { session_id: 's1', role: 'thread' } as AgentThreadRow;
+  const { server } = buildThreadsToolServer(noopService, context, row);
+  assert.equal(instructionsOf(server), THREAD_INSTRUCTIONS);
+  assert.match(THREAD_INSTRUCTIONS, /Do your task yourself/);
+  assert.doesNotMatch(THREAD_INSTRUCTIONS, /start_thread/);
+  assert.doesNotMatch(THREAD_INSTRUCTIONS, /You are the orchestrator|acts as the orchestrator/);
 });

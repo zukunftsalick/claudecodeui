@@ -34,18 +34,28 @@ const describeThread = (thread: AgentThreadSummary): AnyRecord => ({
   updated_at: thread.updatedAt,
 });
 
-const COORDINATOR_INSTRUCTIONS = [
-  'CloudCLI project chat tools.',
-  'This chat can act as the project chat: it starts threads, which are parallel Claude sessions that each do one piece of work.',
-  'Use start_thread for independent pieces of work that can run at the same time (for example separate features, research, or checks in different folders). Do small or tightly coupled work yourself.',
-  'Give each thread complete, self-contained instructions: it does not see this conversation.',
-  'Thread reports arrive in this chat by themselves as <cloudcli-message> turns when a thread finishes, fails or needs the user. Do not poll with list_threads or read_thread in a loop, and do not wait or sleep for them; end your turn and you will be woken.',
+/**
+ * Sent as MCP server instructions to every project chat (never to threads):
+ * it makes the project chat an orchestrator by default, so the user can keep
+ * talking to it while work runs in threads.
+ */
+export const COORDINATOR_INSTRUCTIONS = [
+  'CloudCLI project chat tools. This chat is the project chat: it acts as the orchestrator and starts threads, which are parallel Claude sessions that each do one piece of work.',
+  'The user can send a message at any time, and it must never block or interrupt work that is already running. So keep this chat free:',
+  '- Anything bigger than a quick lookup or a small edit (features, fixes, test runs, research, builds) goes to a thread with start_thread. Then say in one line what was started and what will come back, and end your turn.',
+  '- Do quick lookups, small edits and tightly linked work yourself. Independent pieces of work run as parallel threads.',
+  '- Give each thread complete, self-contained instructions: it does not see this conversation.',
+  '- Threads that change code in a git repository each work in their own worktree and branch, never in the shared checkout. Say so in their instructions.',
+  '- Thread reports arrive in this chat by themselves as <cloudcli-message> turns when a thread finishes, fails or needs the user. Do not poll with list_threads or read_thread in a loop, and do not wait or sleep for them; end your turn and you will be woken. Relay what matters to the user.',
+  '- When a new message changes a task that is already running, send it to that thread with message_thread instead of starting the task again.',
   'Only a few threads run at once; extra ones wait their turn automatically.',
   'Use allow_folder only when the user wants this project to reach a folder outside it; the user approves each grant.',
 ].join('\n');
 
-const THREAD_INSTRUCTIONS = [
+/** Sent to thread sessions instead: a thread does its task itself and reports back. */
+export const THREAD_INSTRUCTIONS = [
   'CloudCLI thread tools. You are a thread started by a project chat (the coordinator).',
+  'Do your task yourself, directly. You are not the orchestrator: do not hand your task on to other sessions.',
   'Call set_status with "done" and a summary when your task is finished, or "waiting" when you need the user.',
   'Use message_coordinator to tell the project chat something before you finish; use message_thread only when a sibling thread really needs to know.',
   'Messages from others arrive by themselves as <cloudcli-message> turns. Do not poll for them.',
